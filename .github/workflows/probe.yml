@@ -7,14 +7,31 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    name: probe-${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1   # one machine at a time so tests never compete for the same uplink
+      matrix:
+        include:
+          - { n: 1, os: ubuntu-latest, emulate: '1' }
+          - { n: 2, os: ubuntu-latest, emulate: '0' }
+          - { n: 3, os: windows-latest, emulate: '0' }
+          - { n: 4, os: macos-latest, emulate: '0' }
+          - { n: 5, os: ubuntu-24.04-arm, emulate: '0' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: External throughput probe
+      - name: External network probe
+        shell: bash
         env:
           SPEED_BASE: ${{ secrets.SPEED_BASE }}
           JF_BASE: ${{ secrets.JF_BASE }}
           JF_TOKEN: ${{ secrets.JF_TOKEN }}
           JF_ITEM: ${{ secrets.JF_ITEM }}
-        run: bash probe.sh
+          MASK_DOMAIN: ${{ secrets.MASK_DOMAIN }}
+          N: ${{ matrix.n }}
+          EMULATE: ${{ matrix.emulate }}
+        run: |
+          if command -v python3 >/dev/null 2>&1 && python3 -c 'import ssl' >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" -u probe.py
