@@ -1,0 +1,20 @@
+name: probe
+on:
+  push:
+    paths: ['.github/workflows/probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: External throughput probe
+        env:
+          SPEED_BASE: ${{ secrets.SPEED_BASE }}
+          JF_BASE: ${{ secrets.JF_BASE }}
+          JF_TOKEN: ${{ secrets.JF_TOKEN }}
+          JF_ITEM: ${{ secrets.JF_ITEM }}
+        run: bash probe.sh
