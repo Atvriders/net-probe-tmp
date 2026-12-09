@@ -13,3 +13,4 @@ time_utc,time_central,runner,region,colo,edge_ms,cf_ping_ms,speed_ping_ms,jf_pin
 2026-12-09T07:48:13Z,2026-12-09 01:48,Linux-X64,northcentralus,ORD,3,29,44,39,40,1728,666,677,850,,ok,,698,649,cloud
 2026-12-09T08:38:18Z,2026-12-09 02:38,Linux-X64,centralus,MSP,12,45,63,49,54,1368,759,727,1283,,ok,,622,600,cloud
 2026-12-09T09:28:24Z,2026-12-09 03:28,Linux-X64,westus2,SEA,6,30,97,94,200,2455,481,463,1100,,ok,,489,375,cloud
+2026-12-09T10:18:28Z,2026-12-09 04:18,Linux-X64,northcentralus,ORD,3,36,60,56,100,2437,644,651,1418,,ok,,675,629,cloud
