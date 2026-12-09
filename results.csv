@@ -1,0 +1,1 @@
+time_utc,time_central,runner,region,colo,edge_ms,cf_ping_ms,speed_ping_ms,jf_ping_ms,jf_ping_max_ms,cf_mbps,site_mbps,site_worst_1s_mbps,upload_mbps,retest_mbps,status,notes
