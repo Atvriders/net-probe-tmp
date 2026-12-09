@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Site pulse</title>
+<meta name="description" content="Outside-in speed and ping checks of a self-hosted site, every 30 minutes.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 9h3l2-5 3 9 2-6 1 2h3' fill='none' stroke='%232a78d6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light;--page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--grid:#e1e0d9;--axis:#c3c2b7;
+  --hair:rgba(11,11,11,.10);--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--good:#0ca30c;--warn:#fab219;--crit:#d03b3b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;
+  --ink2:#c3c2b7;--grid:#2c2c2a;--axis:#383835;--hair:rgba(255,255,255,.10);--s1:#3987e5;--s2:#d95926;--s3:#199e70}}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--grid:#2c2c2a;--axis:#383835;
+  --hair:rgba(255,255,255,.10);--s1:#3987e5;--s2:#d95926;--s3:#199e70}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:22px;margin:0 0 4px;font-weight:650}
+.sub{color:var(--ink2);margin:0}
+.now{margin:14px 0 16px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;color:var(--ink2)}
+.st{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600;white-space:nowrap}
+.st svg{flex:none}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.filters button{font:inherit;font-size:14px;padding:6px 12px;border-radius:999px;border:1px solid var(--hair);background:var(--surface);color:var(--ink2);cursor:pointer}
+.filters button[aria-pressed="true"]{color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--axis)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+@media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:14px 16px;min-width:0}
+.tile .lab{color:var(--ink2);font-size:13px}
+.tile .val{font-size:26px;font-weight:650;margin-top:2px;line-height:1.2}
+.tile .val small{font-size:14px;font-weight:500;color:var(--ink2)}
+.tile .det{color:var(--muted);font-size:13px;margin-top:2px}
+.chart{margin-bottom:16px}
+h2{font-size:15px;margin:0;font-weight:600}
+.desc{color:var(--ink2);font-size:13px;margin:2px 0 8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i,.tip i{width:14px;height:2px;border-radius:1px;display:inline-block;flex:none}
+.plot{position:relative;outline:none;touch-action:pan-y}
+.plot:focus-visible{box-shadow:0 0 0 2px var(--s1);border-radius:6px}
+.plot svg{display:block;width:100%}
+.tick{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.endlab{fill:var(--ink);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.tip{position:absolute;top:0;left:0;pointer-events:none;background:var(--surface);border:1px solid var(--hair);border-radius:8px;padding:8px 10px;
+  font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.14);width:max-content;max-width:260px;display:none;z-index:2}
+.tip .t{color:var(--ink2);margin-bottom:4px}
+.tip .r{display:flex;align-items:center;gap:8px;line-height:1.6}
+.tip .r b{font-variant-numeric:tabular-nums;min-width:3.2em}
+.tip .r span{color:var(--ink2)}
+.tip .n{color:var(--ink2);margin-top:4px;white-space:normal}
+.guide{color:var(--ink2);font-size:14px;margin:4px 0 16px}
+.tablewrap{overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:right;color:var(--ink2);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--axis);white-space:nowrap}
+td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th.l,td.l{text-align:left}
+td .note{white-space:normal;color:var(--ink2);font-size:12px;max-width:240px;margin-top:2px}
+@media (max-width:560px){td .note{max-width:140px}}
+.empty{color:var(--ink2);padding:18px 0}
+.loading{opacity:.6;transition:opacity .2s}
+footer{color:var(--muted);font-size:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Site pulse</h1>
+  <p class="sub">Speed and ping of your site, checked from outside your network every 30 minutes by GitHub's cloud servers. Times are Central.</p>
+  <div class="now" id="now">Loading…</div>
+  <div class="filters" role="group" aria-label="Time range">
+    <button type="button" data-h="24" aria-pressed="true">24 hours</button>
+    <button type="button" data-h="72" aria-pressed="false">3 days</button>
+    <button type="button" data-h="168" aria-pressed="false">7 days</button>
+    <button type="button" data-h="0" aria-pressed="false">All</button>
+  </div>
+  <div id="content">
+    <div class="tiles" id="tiles"></div>
+    <section class="card chart">
+      <h2>Download speed</h2>
+      <p class="desc">Mbit/s on one connection, the way a browser or TV app downloads.</p>
+      <div class="legend" id="lg1"></div>
+      <div class="plot" id="c1" tabindex="0" aria-label="Download speed chart. Use the left and right arrow keys to step through checks."></div>
+    </section>
+    <section class="card chart">
+      <h2>Ping</h2>
+      <p class="desc">Milliseconds per request, median of 10. Lower is better.</p>
+      <div class="legend" id="lg2"></div>
+      <div class="plot" id="c2" tabindex="0" aria-label="Ping chart. Use the left and right arrow keys to step through checks."></div>
+    </section>
+    <p class="guide"><b>How to read it:</b> if your server's line drops while Cloudflare's stays high, the problem is your server, tunnel or
+      home internet. If both stay healthy while a viewer complains, the problem is on the viewer's side (their ISP or Wi-Fi).
+      A red triangle marks a check that caught a problem. "Checker slow" means GitHub's test machine itself had a poor connection,
+      so that check says nothing about your site.</p>
+    <section class="card">
+      <h2>Every check</h2>
+      <div class="tablewrap"><table id="tbl"></table></div>
+    </section>
+  </div>
+  <footer>Data: <span id="src"></span>. Each check runs wherever GitHub places it, so "DC" (the Cloudflare data center it used) varies.</footer>
+</main>
+<script>
+"use strict";
+const CSV_URL = "https://raw.githubusercontent.com/Atvriders/net-probe-tmp/data/results.csv";
+const TZ = "America/Chicago", H = 3600e3, GAP = 80 * 60e3;
+const fmt = o => new Intl.DateTimeFormat("en-US", Object.assign({ timeZone: TZ }, o));
+const fDT = fmt({ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fT = fmt({ hour: "numeric", minute: "2-digit" });
+const fD = fmt({ month: "short", day: "numeric" });
+const fHr = fmt({ hour: "numeric" });
+const fH23 = fmt({ hour: "numeric", hourCycle: "h23" });
+const SPEED = [
+  { key: "site", label: "Your server", short: "yours", color: "var(--s1)" },
+  { key: "cf", label: "Cloudflare (baseline)", short: "Cloudflare", color: "var(--s2)" },
+];
+const PING = [
+  { key: "jf", label: "Media server", short: "media", color: "var(--s3)" },
+  { key: "sp", label: "Speed-test server", short: "speed", color: "var(--s1)" },
+  { key: "cfp", label: "Cloudflare (baseline)", short: "Cloudflare", color: "var(--s2)" },
+];
+const ICON = {
+  ok: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="var(--good)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  issue: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1L15.5 14.5H.5z" fill="var(--crit)" stroke-linejoin="round"/><path d="M8 6v3.8" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="12.2" r="1.1" fill="#fff"/></svg>',
+  warn: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="var(--warn)"/><path d="M4.6 8h6.8" stroke="#0b0b0b" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+let all = [], hours = 24, loaded = false;
+
+function parseCSV(s) {
+  const out = []; let row = [], f = "", q = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n") { row.push(f); out.push(row); row = []; f = ""; }
+    else if (c !== "\r") f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+const num = v => (v === "" || v == null || isNaN(+v)) ? null : +v;
+const median = a => { const s = a.filter(v => v != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+const fmtN = v => v == null ? "–" : Math.round(v).toLocaleString("en-US");
+const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 90 ? m + " min ago" : Math.round(m / 60) + " h ago"; };
+
+function statusEl(s) {
+  const k = s === "ok" ? "ok" : s === "ISSUE" ? "issue" : "warn";
+  const span = document.createElement("span"); span.className = "st"; span.innerHTML = ICON[k];
+  span.append(document.createTextNode(k === "ok" ? "OK" : k === "issue" ? "Problem" : "Checker slow"));
+  return span;
+}
+
+async function load() {
+  document.getElementById("content").classList.toggle("loading", loaded);
+  try {
+    const r = await fetch(CSV_URL + "?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const rows = parseCSV(await r.text()).filter(x => x.length > 1);
+    const head = rows.shift() || [];
+    all = rows.map(r => {
+      const o = {}; head.forEach((h, i) => o[h] = r[i] ?? "");
+      return { t: new Date(o.time_utc).getTime(), colo: o.colo, edge: num(o.edge_ms), cfp: num(o.cf_ping_ms), sp: num(o.speed_ping_ms),
+        jf: num(o.jf_ping_ms), jfMax: num(o.jf_ping_max_ms), cf: num(o.cf_mbps), site: num(o.site_mbps), worst: num(o.site_worst_1s_mbps),
+        up: num(o.upload_mbps), retest: num(o.retest_mbps), status: o.status, notes: o.notes };
+    }).filter(d => !isNaN(d.t)).sort((a, b) => a.t - b.t);
+    loaded = true; render();
+  } catch (e) {
+    const now = document.getElementById("now"); now.replaceChildren(); now.append("Couldn't load the results right now (" + e.message + "). Retrying in a few minutes.");
+  } finally { document.getElementById("content").classList.remove("loading"); }
+}
+
+function windowed() {
+  const now = Date.now();
+  if (!all.length) return { vis: [], x0: now - 24 * H, x1: now };
+  let x0 = hours ? Math.max(now - hours * H, all[0].t - 15 * 60e3) : all[0].t - 15 * 60e3;
+  const x1 = Math.max(now, all[all.length - 1].t);
+  if (x1 - x0 < H) x0 = x1 - H;
+  return { vis: all.filter(d => d.t >= x0 && d.t <= x1), x0, x1 };
+}
+
+function render() {
+  const { vis, x0, x1 } = windowed();
+  // latest check (not range-scoped: it is "now")
+  const now = document.getElementById("now"); now.replaceChildren();
+  if (!all.length) { now.append("No checks yet. The first one runs within 30 minutes."); }
+  else {
+    const L = all[all.length - 1];
+    const a = document.createElement("span"); a.textContent = "Latest check:"; now.append(a, statusEl(L.status));
+    const b = document.createElement("span"); b.textContent = fDT.format(L.t) + " (" + ago(L.t) + ")";
+    const c = document.createElement("span"); c.textContent = "from Cloudflare " + (L.colo || "?");
+    now.append(b, c);
+    if (Date.now() - L.t > 75 * 60e3) { const d = document.createElement("span"); d.textContent = "· checks are running late (GitHub's scheduler sometimes lags)"; now.append(d); }
+  }
+  // tiles
+  const tiles = document.getElementById("tiles"); tiles.replaceChildren();
+  const issues = vis.filter(d => d.status === "ISSUE");
+  const slow = vis.reduce((m, d) => d.site != null && (m == null || d.site < m.site) ? d : m, null);
+  const tile = (lab, val, unit, det) => {
+    const t = document.createElement("div"); t.className = "card tile";
+    const l = document.createElement("div"); l.className = "lab"; l.textContent = lab;
+    const v = document.createElement("div"); v.className = "val"; v.textContent = val;
+    if (unit) { const s = document.createElement("small"); s.textContent = " " + unit; v.append(s); }
+    const d = document.createElement("div"); d.className = "det"; d.textContent = det;
+    t.append(l, v, d); tiles.append(t);
+  };
+  tile("Download, typical", fmtN(median(vis.map(d => d.site))), "Mbit/s", "Cloudflare baseline " + fmtN(median(vis.map(d => d.cf))));
+  tile("Slowest download", slow ? fmtN(slow.site) : "–", slow ? "Mbit/s" : "", slow ? fDT.format(slow.t) : "no checks in range");
+  tile("Media-server ping, typical", fmtN(median(vis.map(d => d.jf))), "ms", "worst single request " + fmtN(Math.max(...vis.map(d => d.jfMax ?? 0), 0) || null) + " ms");
+  tile("Checks that caught a problem", String(issues.length), "of " + vis.length, issues.length ? "latest " + fDT.format(issues[issues.length - 1].t) : "none in this range");
+  // legends + charts
+  legend("lg1", SPEED); legend("lg2", PING);
+  chart(document.getElementById("c1"), vis, SPEED, x0, x1, "Mbit/s");
+  chart(document.getElementById("c2"), vis, PING, x0, x1, "ms");
+  table(vis);
+  document.getElementById("src").textContent = "results.csv on the data branch of this repository";
+}
+
+function legend(id, series) {
+  const el = document.getElementById(id); el.replaceChildren();
+  for (const s of series) { const sp = document.createElement("span"); const i = document.createElement("i"); i.style.background = s.color; sp.append(i, document.createTextNode(s.label)); el.append(sp); }
+}
+
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); const f = x / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+
+function xticks(x0, x1, iw) {
+  const span = x1 - x0, maxT = Math.max(2, Math.floor(iw / 72));
+  const stepH = [1, 2, 3, 6, 12, 24, 48, 72, 168].find(h => span / (h * H) <= maxT) || 336;
+  const out = [];
+  for (let t = Math.ceil(x0 / H) * H; t <= x1; t += H) {
+    const hr = +fH23.format(t) % 24;
+    if (stepH >= 24 ? (hr === 0 && Math.round((t - x0) / (24 * H)) % (stepH / 24) === 0) : hr % stepH === 0)
+      out.push({ v: t, label: (stepH >= 24 || hr === 0) ? fD.format(t) : fHr.format(t) });
+  }
+  return out;
+}
+
+function chart(host, vis, series, x0, x1, unit) {
+  host.replaceChildren();
+  const W = Math.max(280, host.clientWidth), narrow = W < 560, Ht = narrow ? 210 : 250;
+  const m = { l: 44, r: narrow ? 46 : 122, t: 20, b: 26 }, iw = W - m.l - m.r, ih = Ht - m.t - m.b;
+  if (!vis.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "No checks in this range yet."; host.append(e); return; }
+  let ymax = 0; for (const d of vis) for (const s of series) if (d[s.key] != null && d[s.key] > ymax) ymax = d[s.key];
+  const step = niceStep(Math.max(ymax, 1) * 1.08 / 4), top = Math.ceil(Math.max(ymax, 1) * 1.08 / step) * step;
+  const X = t => m.l + (t - x0) / (x1 - x0) * iw, Y = v => m.t + ih - v / top * ih;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", `0 0 ${W} ${Ht}`); svg.setAttribute("height", Ht);
+  const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (p || svg).appendChild(e); return e; };
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    const y = Math.round(Y(v)) + 0.5;
+    el("line", { x1: m.l, x2: m.l + iw, y1: y, y2: y, stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 });
+    el("text", { x: m.l - 6, y: y + 4, "text-anchor": "end", class: "tick" }).textContent = fmtN(v);
+  }
+  for (const t of xticks(x0, x1, iw)) {
+    const x = Math.round(X(t.v)) + 0.5;
+    el("line", { x1: x, x2: x, y1: m.t + ih, y2: m.t + ih + 4, stroke: "var(--axis)" });
+    el("text", { x, y: Ht - 6, "text-anchor": "middle", class: "tick" }).textContent = t.label;
+  }
+  for (const d of vis) if (d.status === "ISSUE") {
+    const x = X(d.t);
+    el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ih, stroke: "var(--crit)", "stroke-opacity": 0.35, "stroke-width": 1 });
+    const g = el("g", { transform: `translate(${(x - 6).toFixed(1)},${m.t - 16})` });
+    el("path", { d: "M6 0L12 11H0z", fill: "var(--crit)" }, g);
+    el("path", { d: "M6 3.5v3.6", stroke: "#fff", "stroke-width": 1.6, "stroke-linecap": "round" }, g);
+    el("circle", { cx: 6, cy: 9.1, r: 0.9, fill: "#fff" }, g);
+  }
+  const dots = vis.length <= 30;
+  for (const s of series) {
+    const pts = vis.filter(d => d[s.key] != null);
+    const joined = pts.map((d, i) => i > 0 && d.t - pts[i - 1].t <= GAP);
+    const dstr = pts.map((d, i) => (joined[i] ? "L" : "M") + X(d.t).toFixed(1) + "," + Y(d[s.key]).toFixed(1)).join("");
+    if (dstr) el("path", { d: dstr, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    pts.forEach((d, i) => {   // dots on top of the line; an isolated check (no neighbour line) always gets its dot
+      if (dots || (!joined[i] && !joined[i + 1]))
+        el("circle", { cx: X(d.t).toFixed(1), cy: Y(d[s.key]).toFixed(1), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 });
+    });
+  }
+  // direct end labels in the right margin, pushed apart with leader lines when they collide
+  const labs = series.map(s => { const d = [...vis].reverse().find(d => d[s.key] != null); return d && { s, d, y: Y(d[s.key]) }; })
+    .filter(Boolean).sort((a, b) => a.y - b.y);
+  labs.forEach((l, i) => { l.ly = i ? Math.max(l.y, labs[i - 1].ly + 15) : l.y; });
+  const over = labs.length ? labs[labs.length - 1].ly - (m.t + ih) : 0;
+  if (over > 0) labs.forEach(l => l.ly -= over);
+  for (const l of labs) {
+    const px = X(l.d.t), lx = m.l + iw + 8;
+    if (Math.abs(l.ly - l.y) > 1.5 || lx - px > 14) el("path", { d: `M${(px + 6).toFixed(1)},${l.y.toFixed(1)}L${lx - 3},${l.ly.toFixed(1)}`, stroke: "var(--axis)", "stroke-width": 1, fill: "none" });
+    const tx = el("text", { x: lx, y: (l.ly + 4).toFixed(1), class: "endlab" });
+    tx.textContent = fmtN(l.d[l.s.key]);
+    if (!narrow) { const ts = document.createElementNS(NS, "tspan"); ts.setAttribute("fill", "var(--ink2)"); ts.setAttribute("font-weight", "400"); ts.textContent = " " + l.s.short; tx.append(ts); }
+  }
+  const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" });
+  host.append(svg);
+  const tip = document.createElement("div"); tip.className = "tip"; tip.setAttribute("role", "status"); host.append(tip);
+  let idx = -1;
+  const show = i => {
+    idx = Math.max(0, Math.min(vis.length - 1, i)); const d = vis[idx], x = X(d.t);
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren();
+    const t = document.createElement("div"); t.className = "t"; t.textContent = fDT.format(d.t) + " · via Cloudflare " + (d.colo || "?"); tip.append(t);
+    for (const s of series) {
+      const r = document.createElement("div"); r.className = "r"; const i2 = document.createElement("i"); i2.style.background = s.color;
+      const b = document.createElement("b"); b.textContent = fmtN(d[s.key]) + " " + unit; const sp = document.createElement("span"); sp.textContent = s.label;
+      r.append(i2, b, sp); tip.append(r);
+    }
+    const st = document.createElement("div"); st.className = "r"; st.append(statusEl(d.status)); tip.append(st);
+    if (d.notes) { const n = document.createElement("div"); n.className = "n"; n.textContent = d.notes; tip.append(n); }
+    tip.style.display = "block";
+    const scale = host.clientWidth / W, tw = tip.offsetWidth;
+    let left = x * scale + 12; if (left + tw > host.clientWidth) left = x * scale - tw - 12;
+    tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";
+  };
+  const hide = () => { idx = -1; tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); };
+  host.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    const t = x0 + (px - m.l) / iw * (x1 - x0); let best = 0, bd = Infinity;
+    vis.forEach((d, i) => { const dd = Math.abs(d.t - t); if (dd < bd) { bd = dd; best = i; } });
+    show(best);
+  };
+  host.onpointerleave = hide; host.onblur = hide;
+  host.onfocus = () => show(vis.length - 1);
+  host.onkeydown = e => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { show((idx < 0 ? vis.length - 1 : idx) + (e.key === "ArrowLeft" ? -1 : 1)); e.preventDefault(); }
+    else if (e.key === "Escape") hide();
+  };
+}
+
+function table(vis) {
+  const tb = document.getElementById("tbl"); tb.replaceChildren();
+  // most important first, so a phone sees time, status and speed without scrolling the table sideways
+  const cols = [["Time (Central)", d => fDT.format(d.t), "l"], ["Status", null, "l"], ["Download", d => fmtN(d.site)],
+    ["Cloudflare", d => fmtN(d.cf)], ["Media ping", d => fmtN(d.jf) + " ms"], ["Speed-test ping", d => fmtN(d.sp) + " ms"],
+    ["Upload", d => fmtN(d.up)], ["DC", d => d.colo || "?"]];
+  const hr = document.createElement("tr");
+  for (const [h, , a] of cols) { const th = document.createElement("th"); th.textContent = h; if (a) th.className = "l"; hr.append(th); }
+  const thead = document.createElement("thead"); thead.append(hr); tb.append(thead);
+  const body = document.createElement("tbody");
+  const rows = [...vis].reverse();
+  if (!rows.length) { const tr = document.createElement("tr"); const td = document.createElement("td"); td.colSpan = cols.length; td.className = "empty l"; td.textContent = "No checks in this range yet."; tr.append(td); body.append(tr); }
+  for (const d of rows) {
+    const tr = document.createElement("tr");
+    for (const [h, f, a] of cols) {
+      const td = document.createElement("td");
+      if (a) td.className = "l";
+      if (h === "Status") {
+        td.append(statusEl(d.status));
+        if (d.notes) { const n = document.createElement("div"); n.className = "note"; n.textContent = d.notes; td.append(n); }
+      } else td.textContent = f(d);
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  tb.append(body);
+}
+
+document.querySelectorAll(".filters button").forEach(b => b.addEventListener("click", () => {
+  hours = +b.dataset.h;
+  document.querySelectorAll(".filters button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => loaded && render(), 150); });
+load(); setInterval(load, 5 * 60e3);
+</script>
+</body>
+</html>

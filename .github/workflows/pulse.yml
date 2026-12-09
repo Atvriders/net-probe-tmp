@@ -1,0 +1,39 @@
+name: pulse
+on:
+  schedule:
+    - cron: '7,37 * * * *'   # every 30 min (off the :00/:30 rush, when GitHub delays scheduled runs most)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pulse
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Speed and ping check
+        env:
+          SPEED_BASE: ${{ secrets.SPEED_BASE }}
+          SITE_BASE: ${{ secrets.SITE_BASE }}
+          MASK_DOMAIN: ${{ secrets.MASK_DOMAIN }}
+        run: python3 -u pulse.py
+      - uses: actions/checkout@v4
+        if: always()
+        with:
+          ref: data
+          path: data
+      - name: Append the result to results.csv (data branch)
+        if: always()
+        run: |
+          [ -s row.txt ] || { echo "no result row"; exit 0; }
+          cd data
+          cat ../row.txt >> results.csv
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results.csv
+          git commit -qm "check $(cut -d, -f1 ../row.txt)"
+          for i in 1 2 3 4; do git push -q origin data && exit 0; sleep $((i * 4)); git pull -q --rebase origin data; done
+          exit 1
