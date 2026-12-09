@@ -19,6 +19,7 @@ jobs:
           SPEED_BASE: ${{ secrets.SPEED_BASE }}
           SITE_BASE: ${{ secrets.SITE_BASE }}
           MASK_DOMAIN: ${{ secrets.MASK_DOMAIN }}
+          JF_TOKEN: ${{ secrets.JF_TOKEN }}
         run: python3 -u pulse.py
       - uses: actions/checkout@v4
         if: always()
