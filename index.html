@@ -61,12 +61,14 @@ td .note{white-space:normal;color:var(--ink2);font-size:12px;max-width:240px;mar
 .empty{color:var(--ink2);padding:18px 0}
 .loading{opacity:.6;transition:opacity .2s}
 footer{color:var(--muted);font-size:12px;margin-top:20px}
+footer a{color:inherit}
 </style>
 </head>
 <body>
 <main>
   <h1>Site pulse</h1>
-  <p class="sub">Speed and ping of your site, checked from outside your network every 30 minutes by GitHub's cloud servers. Times are Central.</p>
+  <p class="sub">Speed and ping of a home-hosted media server, measured from outside its network every 30 minutes by GitHub's cloud servers
+    (not from any viewer's home). Times are Central.</p>
   <div class="now" id="now">Loading…</div>
   <div class="filters" role="group" aria-label="Time range">
     <button type="button" data-h="24" aria-pressed="true">24 hours</button>
@@ -88,16 +90,18 @@ footer{color:var(--muted);font-size:12px;margin-top:20px}
       <div class="legend" id="lg2"></div>
       <div class="plot" id="c2" tabindex="0" aria-label="Ping chart. Use the left and right arrow keys to step through checks."></div>
     </section>
-    <p class="guide"><b>How to read it:</b> if your server's line drops while Cloudflare's stays high, the problem is your server, tunnel or
-      home internet. If both stay healthy while a viewer complains, the problem is on the viewer's side (their ISP or Wi-Fi).
-      A red triangle marks a check that caught a problem. "Checker slow" means GitHub's test machine itself had a poor connection,
-      so that check says nothing about your site.</p>
+    <p class="guide"><b>How to read it:</b> each check downloads from the server and, as a baseline, from Cloudflare's own servers.
+      If the server's line drops while Cloudflare's stays high, the problem is on the server's side (the server, its tunnel or its
+      internet connection). If the server stays healthy at a time a viewer has trouble, the problem is between that viewer and the
+      internet (their ISP or home network). A red triangle marks a check that caught a problem. "Checker slow" means GitHub's test
+      machine itself had a poor connection, so that check says nothing about the server.</p>
     <section class="card">
       <h2>Every check</h2>
       <div class="tablewrap"><table id="tbl"></table></div>
     </section>
   </div>
-  <footer>Data: <span id="src"></span>. Each check runs wherever GitHub places it, so "DC" (the Cloudflare data center it used) varies.</footer>
+  <footer>Raw data: <a href="https://github.com/Atvriders/net-probe-tmp/blob/data/results.csv">results.csv</a>, one row per check.
+    Each check runs wherever GitHub places it, so "DC" (the Cloudflare data center it used) varies.</footer>
 </main>
 <script>
 "use strict";
@@ -110,7 +114,7 @@ const fD = fmt({ month: "short", day: "numeric" });
 const fHr = fmt({ hour: "numeric" });
 const fH23 = fmt({ hour: "numeric", hourCycle: "h23" });
 const SPEED = [
-  { key: "site", label: "Your server", short: "yours", color: "var(--s1)" },
+  { key: "site", label: "The server", short: "server", color: "var(--s1)" },
   { key: "cf", label: "Cloudflare (baseline)", short: "Cloudflare", color: "var(--s2)" },
 ];
 const PING = [
@@ -212,7 +216,6 @@ function render() {
   chart(document.getElementById("c1"), vis, SPEED, x0, x1, "Mbit/s");
   chart(document.getElementById("c2"), vis, PING, x0, x1, "ms");
   table(vis);
-  document.getElementById("src").textContent = "results.csv on the data branch of this repository";
 }
 
 function legend(id, series) {
