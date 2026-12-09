@@ -1,0 +1,28 @@
+# Site pulse reporter: checks the sites' speed and ping from THIS machine's internet connection every 30 minutes
+# and adds each result to the shared dashboard. Setup: copy .env.example to .env, fill it in, then
+#   docker compose up -d && docker compose logs -f
+# and send the key line from the log to the dashboard owner (see README.md, "Run a reporter with Docker").
+services:
+  reporter:
+    image: ghcr.io/atvriders/net-probe-tmp:latest
+    container_name: site-pulse-reporter
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    volumes:
+      - reporter-data:/data          # this reporter's key, results waiting to be sent, and a local copy of every result
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
+
+volumes:
+  reporter-data:

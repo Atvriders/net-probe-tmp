@@ -22,7 +22,10 @@ h1{font-size:22px;margin:0 0 4px;font-weight:650}
 .now{margin:14px 0 16px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;color:var(--ink2)}
 .st{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600;white-space:nowrap}
 .st svg{flex:none}
-.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.filters{display:flex;gap:10px 24px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.seg[hidden]{display:none}
+.seglab{color:var(--ink2);font-size:14px;margin-right:2px}
 .filters button{font:inherit;font-size:14px;padding:6px 12px;border-radius:999px;border:1px solid var(--hair);background:var(--surface);color:var(--ink2);cursor:pointer}
 .filters button[aria-pressed="true"]{color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--axis)}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
@@ -67,14 +70,17 @@ footer a{color:inherit}
 <body>
 <main>
   <h1>Site pulse</h1>
-  <p class="sub">Speed and ping of a home-hosted media server, measured from outside its network every 30 minutes by GitHub's cloud servers
-    (not from any viewer's home). Times are Central.</p>
+  <p class="sub">Speed and ping of a home-hosted media server, measured from outside its network every 30 minutes: by GitHub's cloud
+    servers and, where someone has set one up, by a small reporter running on another home's internet connection. Times are Central.</p>
   <div class="now" id="now">Loading…</div>
-  <div class="filters" role="group" aria-label="Time range">
-    <button type="button" data-h="24" aria-pressed="true">24 hours</button>
-    <button type="button" data-h="72" aria-pressed="false">3 days</button>
-    <button type="button" data-h="168" aria-pressed="false">7 days</button>
-    <button type="button" data-h="0" aria-pressed="false">All</button>
+  <div class="filters">
+    <div class="seg" id="from" role="group" aria-label="Checked from" hidden></div>
+    <div class="seg" id="range" role="group" aria-label="Time range">
+      <button type="button" data-h="24" aria-pressed="true">24 hours</button>
+      <button type="button" data-h="72" aria-pressed="false">3 days</button>
+      <button type="button" data-h="168" aria-pressed="false">7 days</button>
+      <button type="button" data-h="0" aria-pressed="false">All</button>
+    </div>
   </div>
   <div id="content">
     <div class="tiles" id="tiles"></div>
@@ -93,19 +99,25 @@ footer a{color:inherit}
     <p class="guide"><b>How to read it:</b> each check downloads from the server and, as a baseline, from Cloudflare's own servers.
       If the server's line drops while Cloudflare's stays high, the problem is on the server's side (the server, its tunnel or its
       internet connection). If the server stays healthy at a time a viewer has trouble, the problem is between that viewer and the
-      internet (their ISP or home network). A red triangle marks a check that caught a problem. "Checker slow" means GitHub's test
-      machine itself had a poor connection, so that check says nothing about the server.</p>
+      internet (their ISP or home network). On a home reporter, the server's and Cloudflare's lines dropping together means that
+      home's own connection was slow at the time. A red triangle marks a check that caught a problem. "Checker slow" (cloud checks
+      only) means GitHub's test machine itself had a poor connection, so that check says nothing about the server.</p>
     <section class="card">
       <h2>Every check</h2>
       <div class="tablewrap"><table id="tbl"></table></div>
     </section>
   </div>
-  <footer>Raw data: <a href="https://github.com/Atvriders/net-probe-tmp/blob/data/results.csv">results.csv</a>, one row per check.
-    Each check runs wherever GitHub places it, so "DC" (the Cloudflare data center it used) varies.</footer>
+  <footer>Raw data, one row per check: <a href="https://github.com/Atvriders/net-probe-tmp/blob/data/results.csv">cloud checks</a>,
+    <a href="https://github.com/Atvriders/net-probe-reports/blob/main/results.csv">home reporters</a>. Cloud checks run wherever GitHub
+    places them, so "DC" (the Cloudflare data center a check used) varies.</footer>
 </main>
 <script>
 "use strict";
-const CSV_URL = "https://raw.githubusercontent.com/Atvriders/net-probe-tmp/data/results.csv";
+const SOURCES = [   // cloud checks, then rows from home reporters (Docker), each tagged with its reporter's name
+  { url: "https://raw.githubusercontent.com/Atvriders/net-probe-tmp/data/results.csv", cloud: true },
+  { url: "https://raw.githubusercontent.com/Atvriders/net-probe-reports/main/results.csv", cloud: false },
+];
+const CLOUD = "cloud";
 const TZ = "America/Chicago", H = 3600e3, GAP = 80 * 60e3;
 const fmt = o => new Intl.DateTimeFormat("en-US", Object.assign({ timeZone: TZ }, o));
 const fDT = fmt({ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -128,7 +140,12 @@ const ICON = {
   issue: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1L15.5 14.5H.5z" fill="var(--crit)" stroke-linejoin="round"/><path d="M8 6v3.8" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="12.2" r="1.1" fill="#fff"/></svg>',
   warn: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="var(--warn)"/><path d="M4.6 8h6.8" stroke="#0b0b0b" stroke-width="2" stroke-linecap="round"/></svg>',
 };
-let all = [], hours = 24, loaded = false;
+let bySrc = new Map([[CLOUD, []]]), src = CLOUD, all = [], hours = 24, loaded = false, fromKey = null;
+const hashSrc = () => { try { return new URLSearchParams(location.hash.slice(1)).get("from"); } catch (e) { return null; } };
+try { src = hashSrc() || localStorage.getItem("site-pulse-from") || CLOUD; } catch (e) {}
+const srcName = v => /^[A-Za-z0-9._-]{1,24}$/.test(v || "") && v.toLowerCase() !== CLOUD ? v : "unnamed";
+const srcLabel = k => k === CLOUD ? "Cloud checks" : k;
+const cur = () => bySrc.has(src) ? src : CLOUD;
 
 function parseCSV(s) {
   const out = []; let row = [], f = "", q = false;
@@ -155,21 +172,32 @@ function statusEl(s) {
   return span;
 }
 
+function rowsOf(text, cloud) {
+  const rows = parseCSV(text).filter(x => x.length > 1);
+  const head = rows.shift() || [];
+  return rows.map(r => {
+    const o = {}; head.forEach((h, i) => o[h] = r[i] ?? "");
+    return { src: cloud ? CLOUD : srcName(o.source), t: new Date(o.time_utc).getTime(), colo: o.colo, edge: num(o.edge_ms),
+      cfp: num(o.cf_ping_ms), sp: num(o.speed_ping_ms), jf: num(o.jf_ping_ms), jfMax: num(o.jf_ping_max_ms), cf: num(o.cf_mbps),
+      site: num(o.site_mbps), worst: num(o.site_worst_1s_mbps), up: num(o.upload_mbps), retest: num(o.retest_mbps),
+      status: o.status, notes: o.notes, jfd: num(o.jf_mbps), jfWorst: num(o.jf_worst_1s_mbps) };
+  }).filter(d => !isNaN(d.t));
+}
+
 async function load() {
   document.getElementById("content").classList.toggle("loading", loaded);
   try {
-    const r = await fetch(CSV_URL + "?t=" + Date.now(), { cache: "no-store" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const rows = parseCSV(await r.text()).filter(x => x.length > 1);
-    const head = rows.shift() || [];
-    all = rows.map(r => {
-      const o = {}; head.forEach((h, i) => o[h] = r[i] ?? "");
-      return { t: new Date(o.time_utc).getTime(), colo: o.colo, edge: num(o.edge_ms), cfp: num(o.cf_ping_ms), sp: num(o.speed_ping_ms),
-        jf: num(o.jf_ping_ms), jfMax: num(o.jf_ping_max_ms), cf: num(o.cf_mbps), site: num(o.site_mbps), worst: num(o.site_worst_1s_mbps),
-        up: num(o.upload_mbps), retest: num(o.retest_mbps), status: o.status, notes: o.notes,
-        jfd: num(o.jf_mbps), jfWorst: num(o.jf_worst_1s_mbps) };
-    }).filter(d => !isNaN(d.t)).sort((a, b) => a.t - b.t);
-    loaded = true; render();
+    const texts = await Promise.all(SOURCES.map(async s => {
+      try {
+        const r = await fetch(s.url + "?t=" + Date.now(), { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return await r.text();
+      } catch (e) { if (s.cloud) throw e; return ""; }   // home reporters are an optional extra
+    }));
+    const m = new Map([[CLOUD, []]]);
+    SOURCES.forEach((s, i) => { for (const d of rowsOf(texts[i], s.cloud)) { if (!m.has(d.src)) m.set(d.src, []); m.get(d.src).push(d); } });
+    for (const a of m.values()) a.sort((x, y) => x.t - y.t);
+    bySrc = m; loaded = true; render();
   } catch (e) {
     const now = document.getElementById("now"); now.replaceChildren(); now.append("Couldn't load the results right now (" + e.message + "). Retrying in a few minutes.");
   } finally { document.getElementById("content").classList.remove("loading"); }
@@ -184,7 +212,33 @@ function windowed() {
   return { vis: all.filter(d => d.t >= x0 && d.t <= x1), x0, x1 };
 }
 
+function fromButtons(S) {
+  const box = document.getElementById("from");
+  const lastT = k => { const a = bySrc.get(k); return a.length ? a[a.length - 1].t : 0; };
+  const names = [...bySrc.keys()].filter(k => k !== CLOUD).sort((a, b) => lastT(b) - lastT(a)).slice(0, 12)   // the 12 most recently active
+    .sort((a, b) => a.localeCompare(b));
+  const key = names.join("\n");
+  if (key !== fromKey) {
+    fromKey = key; box.replaceChildren();
+    const lab = document.createElement("span"); lab.className = "seglab"; lab.textContent = "From"; box.append(lab);
+    for (const k of [CLOUD, ...names]) {
+      const b = document.createElement("button"); b.type = "button"; b.dataset.src = k; b.textContent = srcLabel(k);
+      b.addEventListener("click", () => {
+        src = k;
+        try { localStorage.setItem("site-pulse-from", k); } catch (e) {}
+        try { history.replaceState(null, "", k === CLOUD ? location.pathname + location.search : "#from=" + encodeURIComponent(k)); } catch (e) {}
+        render();
+      });
+      box.append(b);
+    }
+  }
+  box.hidden = !names.length;
+  box.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.src === S)));
+}
+
 function render() {
+  const S = cur(); all = bySrc.get(S) || [];
+  fromButtons(S);
   const { vis, x0, x1 } = windowed();
   // latest check (not range-scoped: it is "now")
   const now = document.getElementById("now"); now.replaceChildren();
@@ -195,7 +249,12 @@ function render() {
     const b = document.createElement("span"); b.textContent = fDT.format(L.t) + " (" + ago(L.t) + ")";
     const c = document.createElement("span"); c.textContent = "from Cloudflare " + (L.colo || "?");
     now.append(b, c);
-    if (Date.now() - L.t > 75 * 60e3) { const d = document.createElement("span"); d.textContent = "· checks are running late (GitHub's scheduler sometimes lags)"; now.append(d); }
+    const gap = median(all.slice(-12).map((d, i, a) => i ? d.t - a[i - 1].t : null)) || 30 * 60e3;
+    if (Date.now() - L.t > (S === CLOUD ? 75 * 60e3 : Math.max(75 * 60e3, 2.5 * gap))) {
+      const d = document.createElement("span");
+      d.textContent = S === CLOUD ? "· checks are running late (GitHub's scheduler sometimes lags)" : "· no recent results from this reporter (it may be switched off or offline)";
+      now.append(d);
+    }
   }
   // tiles
   const tiles = document.getElementById("tiles"); tiles.replaceChildren();
@@ -358,11 +417,12 @@ function table(vis) {
   tb.append(body);
 }
 
-document.querySelectorAll(".filters button").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("#range button").forEach(b => b.addEventListener("click", () => {
   hours = +b.dataset.h;
-  document.querySelectorAll(".filters button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  document.querySelectorAll("#range button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
   render();
 }));
+addEventListener("hashchange", () => { src = hashSrc() || CLOUD; if (loaded) render(); });
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => loaded && render(), 150); });
 load(); setInterval(load, 5 * 60e3);
 </script>

@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
 """Scheduled outside-in speed + ping check.
 
-Targets come only from environment variables (repository secrets). Nothing that identifies the
-target is printed or saved: the result row holds numbers, the Cloudflare data-center code and the
-runner's cloud region.
+Targets come only from environment variables (repository secrets, or a Docker reporter's .env). Nothing that
+identifies the target is printed or saved: the result row holds numbers, the Cloudflare data-center code, the
+runner's cloud region and the reporter's name.
 """
-import csv, datetime as dt, http.client, io, json, os, random, socket, ssl, time, urllib.parse, urllib.request
+import csv, datetime as dt, http.client, io, json, os, platform, random, socket, ssl, time, urllib.parse, urllib.request
 
 SPEED = os.environ["SPEED_BASE"].rstrip("/")   # speed-test server (served through the tunnel)
 SITE = os.environ["SITE_BASE"].rstrip("/")     # media server (served through the tunnel)
 MASK = os.environ.get("MASK_DOMAIN", "")
 JF_TOKEN = os.environ.get("JF_TOKEN", "")      # token of a locked-down account (no libraries) for the media server's own bandwidth test
+SOURCE = os.environ.get("SOURCE", "").strip() or "cloud"   # "cloud" = GitHub-hosted runner, otherwise a Docker reporter's name
+ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
 CF = "https://speed.cloudflare.com"            # Cloudflare's own server: the "is the runner itself fine?" baseline
+mb = lambda name, default: float(os.environ.get(name) or default) * 1e6
+DL_SECS = float(os.environ.get("DOWNLOAD_SECONDS") or 10)   # per server; home reporters use less to save their data allowance
+DL_CAP = mb("DOWNLOAD_MAX_MB", 400)                         # per server
+CF_BYTES = int(mb("BASELINE_MB", 50))
+UP_BYTES = int(mb("UPLOAD_MB", 25))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0"
-JF_AUTH = 'MediaBrowser Client="site-pulse", Device="GitHub runner", DeviceId="site-pulse-monitor", Version="1.0", Token="%s"' % JF_TOKEN
+JF_AUTH = 'MediaBrowser Client="site-pulse", Device="%s", DeviceId="%s", Version="1.0", Token="%s"' % (
+    "GitHub runner" if ON_GITHUB else "Docker reporter", os.environ.get("JF_DEVICE_ID") or "site-pulse-monitor", JF_TOKEN)
 CTX = ssl.create_default_context()
 COLS = ["time_utc", "time_central", "runner", "region", "colo", "edge_ms", "cf_ping_ms", "speed_ping_ms", "jf_ping_ms",
         "jf_ping_max_ms", "cf_mbps", "site_mbps", "site_worst_1s_mbps", "upload_mbps", "retest_mbps", "status", "notes",
-        "jf_mbps", "jf_worst_1s_mbps"]       # newer columns go at the end so older rows stay aligned
+        "jf_mbps", "jf_worst_1s_mbps", "source"]       # newer columns go at the end so older rows stay aligned
 
 
 def log(*a):
@@ -154,8 +162,12 @@ try:
     row["time_central"] = now.astimezone(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d %H:%M")
 except Exception:
     row["time_central"] = (now - dt.timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
-row["runner"] = "%s-%s" % (os.environ.get("RUNNER_OS", "local"), os.environ.get("RUNNER_ARCH", "?"))
-row["region"] = azure_region()
+row["source"] = SOURCE
+if ON_GITHUB:
+    row["runner"] = "%s-%s" % (os.environ.get("RUNNER_OS", "?"), os.environ.get("RUNNER_ARCH", "?"))
+    row["region"] = azure_region()
+else:
+    row["runner"] = "%s-%s" % ("docker" if os.path.exists("/.dockerenv") else "local", platform.machine() or "?")
 
 
 def show(v):
@@ -192,7 +204,8 @@ v = step("media server (via tunnel)", "jf_ping", lambda: http_ping(SITE, "GET", 
 if v:
     row["jf_ping_ms"], row["jf_ping_max_ms"] = med(v), round(v[-1])
 log("== speed (Mbit/s, one connection)")
-v = step("Cloudflare's own server, 50 MB", "cf_down", lambda: download(CF, "/__down?bytes=50000000", 15, 50e6, one_request=True), site=False)
+v = step("Cloudflare's own server, %d MB" % (CF_BYTES // 1000000), "cf_down",
+         lambda: download(CF, "/__down?bytes=%d" % CF_BYTES, 15, CF_BYTES, one_request=True), site=False)
 row["cf_mbps"] = v[0] if v else ""
 def steady_min(per):
     steady = per[1:] or per             # skip the first second (connection ramp-up)
@@ -200,26 +213,29 @@ def steady_min(per):
 
 
 answer = {}
-v = step("speed-test server, 10 s download", "site_down", lambda: download(SPEED, "/downloading", 10, 400e6))
+v = step("speed-test server, %g s download" % DL_SECS, "site_down", lambda: download(SPEED, "/downloading", DL_SECS, DL_CAP))
 if v:
     row["site_mbps"], row["site_worst_1s_mbps"], answer["speed-test server"] = v[0], steady_min(v[1]), v[2]
 JF_TEST = ("/Playback/BitrateTest?size=25000000", {"Authorization": JF_AUTH})   # the media server's own bandwidth test
 if JF_TOKEN:
-    v = step("media server, 10 s download", "jf_down", lambda: download(SITE, JF_TEST[0], 10, 400e6, headers=JF_TEST[1]))
+    v = step("media server, %g s download" % DL_SECS, "jf_down", lambda: download(SITE, JF_TEST[0], DL_SECS, DL_CAP, headers=JF_TEST[1]))
     if v:
         row["jf_mbps"], row["jf_worst_1s_mbps"], answer["media server"] = v[0], steady_min(v[1]), v[2]
-v = step("speed-test server, 25 MB upload", "site_up", lambda: upload(SPEED, "/upload", 25000000))
+v = step("speed-test server, %d MB upload" % (UP_BYTES // 1000000), "site_up", lambda: upload(SPEED, "/upload", UP_BYTES))
 row["upload_mbps"] = v if v is not None else ""
 
 issues, retest = [], None
 cf = row["cf_mbps"] if row["cf_mbps"] != "" else None
+home = SOURCE != "cloud"
+# a "stall" is one steady second far below normal; on a home line under 100 Mbit/s, judge it against that line's baseline
+floor = 20 if (cf or 0) >= 100 else (0.2 * cf if home and cf else None)
 for key, worst, label, target in (("jf_mbps", "jf_worst_1s_mbps", "media server", (SITE,) + JF_TEST),
                                   ("site_mbps", "site_worst_1s_mbps", "speed-test server", (SPEED, "/downloading", None))):
     got = row[key] if row[key] != "" else None
     why = " (slowest server answer %s ms)" % answer.get(label, "?")
     if got is not None and cf is not None and got < 150 and cf >= 2 * got:
         issues.append("%s slow download %s, Cloudflare %s%s" % (label, got, cf, why)); retest = retest or (label, target)
-    elif row[worst] != "" and row[worst] < 20 and (cf or 0) >= 100:
+    elif floor and row[worst] != "" and row[worst] < floor:
         issues.append("%s stall: worst second %s%s" % (label, row[worst], why)); retest = retest or (label, target)
 for key, label in (("speed_ping_ms", "speed-server ping"), ("jf_ping_ms", "media-server ping")):
     if row[key] != "" and row[key] > 300:
@@ -229,20 +245,23 @@ if issues:
     label, (base, path, hdr) = retest or ("speed-test server", (SPEED, "/downloading", None))
     log("== possible issue, re-testing the %s in 15 s: %s" % (label, "; ".join(issues)))
     time.sleep(15)
-    v = step("%s, re-test 8 s" % label, "retest", lambda: download(base, path, 8, 300e6, headers=hdr))
+    v = step("%s, re-test" % label, "retest", lambda: download(base, path, min(8, DL_SECS), min(300e6, DL_CAP), headers=hdr))
     row["retest_mbps"] = v[0] if v else ""
     issues.append("re-test was the %s" % label)
     row["status"] = "ISSUE"
-elif cf is not None and cf < 100:
-    row["status"] = "runner-slow"      # the runner's own network was poor: not the site's fault
+elif not home and cf is not None and cf < 100:
+    row["status"] = "runner-slow"      # the cloud runner's own network was poor: not the site's fault
 else:
     row["status"] = "ok"
 txt = "; ".join(issues + notes)
-row["notes"] = txt.replace(MASK, "***") if MASK else txt
+for m in sorted({MASK, urllib.parse.urlsplit(SPEED).hostname or "", urllib.parse.urlsplit(SITE).hostname or ""} - {""}, key=len, reverse=True):
+    txt = txt.replace(m, "***")
+row["notes"] = txt
 
 buf = io.StringIO()
 csv.writer(buf, lineterminator="\n").writerow([row[c] for c in COLS])
 open("row.txt", "w").write(buf.getvalue())
+open("header.txt", "w").write(",".join(COLS) + "\n")
 log("RESULT " + json.dumps(row))
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:

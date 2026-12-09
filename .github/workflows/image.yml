@@ -1,0 +1,30 @@
+name: image
+on:
+  push:
+    branches: [main]
+    paths: [Dockerfile, pulse.py, reporter.py, github_known_hosts, .github/workflows/image.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: image
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push the reporter image (amd64 + arm64)
+        run: |
+          IMG="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker buildx create --use --name multi
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 -t "$IMG:latest" -t "$IMG:${GITHUB_SHA::7}" --push .
+      - name: Self-test the pushed image
+        run: |
+          docker run --rm "$IMG:${GITHUB_SHA::7}" --self-test
+          docker run --rm --platform linux/arm64 "$IMG:${GITHUB_SHA::7}" --self-test
