@@ -3,3 +3,4 @@ time_utc,time_central,runner,region,colo,edge_ms,cf_ping_ms,speed_ping_ms,jf_pin
 2026-12-09T00:27:06Z,2026-12-08 18:27,Linux-X64,eastus,IAD,2,165,76,83,86,2497,418,338,843,393,ISSUE,media server stall: worst second 4; re-test was the media server,182,4
 2026-12-09T00:31:19Z,2026-12-08 18:31,Linux-X64,WestUS3,LAX,9,45,82,88,144,1430,335,272,639,,ok,,367,335
 2026-12-09T01:17:35Z,2026-12-08 19:17,Linux-X64,eastus,IAD,2,52,77,65,124,2260,375,304,687,,ok,,389,295
+2026-12-09T02:07:40Z,2026-12-08 20:07,Linux-X64,centralus,MSP,8,48,74,83,139,403,250,197,942,,ok,,266,178
