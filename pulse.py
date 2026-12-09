@@ -98,12 +98,15 @@ def download(base, path, secs, cap, one_request=False, headers=None):
     got = win = 0
     t0 = last = time.perf_counter()
     per = []
+    answer = 0.0                        # slowest time-to-first-byte: high = the server was slow to respond
     done = False
     try:
         while not done:
             p = path if one_request else "%s%sn=%d" % (path, "&" if "?" in path else "?", random.getrandbits(30))
+            ts = time.perf_counter()
             c.request("GET", p, headers=dict({"User-Agent": UA}, **(headers or {})))
             r = c.getresponse()
+            answer = max(answer, time.perf_counter() - ts)
             if r.status not in (200, 206):
                 raise RuntimeError("HTTP %d" % r.status)
             while True:
@@ -123,7 +126,7 @@ def download(base, path, secs, cap, one_request=False, headers=None):
                 break
     finally:
         c.close()
-    return round(got * 8 / (time.perf_counter() - t0) / 1e6), per
+    return round(got * 8 / (time.perf_counter() - t0) / 1e6), per, round(answer * 1000)
 
 
 def upload(base, path, size):
@@ -158,8 +161,8 @@ row["region"] = azure_region()
 def show(v):
     if isinstance(v, list) and v and isinstance(v[0], float):        # ping samples
         return "min %d · median %d · max %d" % (round(v[0]), round(v[len(v) // 2]), round(v[-1]))
-    if isinstance(v, tuple):                                          # download: (Mbit/s, per-second list)
-        return "%d   per second: %s" % (v[0], " ".join(map(str, v[1])) or "-")
+    if isinstance(v, tuple):                                          # download: (Mbit/s, per-second list, slowest answer ms)
+        return "%d   per second: %s   (slowest server answer %d ms)" % (v[0], " ".join(map(str, v[1])) or "-", v[2])
     return str(v)
 
 
@@ -196,14 +199,15 @@ def steady_min(per):
     return min(steady) if steady else ""
 
 
+answer = {}
 v = step("speed-test server, 10 s download", "site_down", lambda: download(SPEED, "/downloading", 10, 400e6))
 if v:
-    row["site_mbps"], row["site_worst_1s_mbps"] = v[0], steady_min(v[1])
+    row["site_mbps"], row["site_worst_1s_mbps"], answer["speed-test server"] = v[0], steady_min(v[1]), v[2]
 JF_TEST = ("/Playback/BitrateTest?size=25000000", {"Authorization": JF_AUTH})   # the media server's own bandwidth test
 if JF_TOKEN:
     v = step("media server, 10 s download", "jf_down", lambda: download(SITE, JF_TEST[0], 10, 400e6, headers=JF_TEST[1]))
     if v:
-        row["jf_mbps"], row["jf_worst_1s_mbps"] = v[0], steady_min(v[1])
+        row["jf_mbps"], row["jf_worst_1s_mbps"], answer["media server"] = v[0], steady_min(v[1]), v[2]
 v = step("speed-test server, 25 MB upload", "site_up", lambda: upload(SPEED, "/upload", 25000000))
 row["upload_mbps"] = v if v is not None else ""
 
@@ -212,10 +216,11 @@ cf = row["cf_mbps"] if row["cf_mbps"] != "" else None
 for key, worst, label, target in (("jf_mbps", "jf_worst_1s_mbps", "media server", (SITE,) + JF_TEST),
                                   ("site_mbps", "site_worst_1s_mbps", "speed-test server", (SPEED, "/downloading", None))):
     got = row[key] if row[key] != "" else None
+    why = " (slowest server answer %s ms)" % answer.get(label, "?")
     if got is not None and cf is not None and got < 150 and cf >= 2 * got:
-        issues.append("%s slow download %s (Cloudflare %s)" % (label, got, cf)); retest = retest or (label, target)
-    if row[worst] != "" and row[worst] < 20 and (cf or 0) >= 100:
-        issues.append("%s stall: worst second %s" % (label, row[worst])); retest = retest or (label, target)
+        issues.append("%s slow download %s, Cloudflare %s%s" % (label, got, cf, why)); retest = retest or (label, target)
+    elif row[worst] != "" and row[worst] < 20 and (cf or 0) >= 100:
+        issues.append("%s stall: worst second %s%s" % (label, row[worst], why)); retest = retest or (label, target)
 for key, label in (("speed_ping_ms", "speed-server ping"), ("jf_ping_ms", "media-server ping")):
     if row[key] != "" and row[key] > 300:
         issues.append("%s %s ms" % (label, row[key]))
