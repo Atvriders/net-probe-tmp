@@ -8,8 +8,8 @@ other people's internet connections by a small Docker reporter (see below).
 - `.github/workflows/pulse.yml`: runs at :07 and :37 past each hour (GitHub may start scheduled runs late), plus manual runs.
 - Results: `results.csv` on the `data` branch, one row per check.
 - Dashboard: `index.html`, served by GitHub Pages, charts `results.csv` and the reporters' results (pick one under "From").
-- Docker reporter: `reporter.py`, `Dockerfile`, `docker-compose.yml`, `.env.example`. The `image` workflow builds
-  `ghcr.io/atvriders/net-probe-tmp` (amd64 + arm64) whenever they change.
+- Docker reporter: `reporter.py`, `Dockerfile`, `docker-compose.yml` (its settings are in that file). The `image`
+  workflow builds `ghcr.io/atvriders/net-probe-tmp` (amd64 + arm64) whenever they change.
 
 Each check measures, from wherever GitHub runs it:
 
@@ -34,16 +34,16 @@ A reporter runs the same check from another internet connection (a viewer's home
 to the dashboard under its own name. It writes to [net-probe-reports](https://github.com/Atvriders/net-probe-reports), a
 data-only repository, with its own deploy key, so it never gets access to this repository or its secrets.
 
-1. Put `docker-compose.yml` and `.env.example` in a folder, copy `.env.example` to `.env` and fill it in: `REPORTER_NAME`
-   (shown publicly, so no full names or addresses), the two site addresses, and optionally a media-server account for
-   its download test.
+1. Put `docker-compose.yml` in a folder and fill in its settings (under `environment:`): `REPORTER_NAME` (shown
+   publicly, so no full names or addresses), the two site addresses, and optionally a media-server account for its
+   download test. If a password is in it, keep the file private.
 2. Start it and watch the first check: `docker compose up -d && docker compose logs -f`
 3. The log shows this reporter's key, a line like `ssh-ed25519 AAAA... site-pulse home-1`. The repository owner adds it
    at **net-probe-reports → Settings → Deploy keys → Add deploy key**, with **Allow write access** ticked. Results taken
    before that are kept and sent with the next check.
 
 Checks run every `INTERVAL_MINUTES` (default 30), 15 to 25 minutes after the cloud checks' start times so they don't
-compete for the server's bandwidth. With the sizes in `.env.example` a check uses about 115 MB (about 5.5 GB a day at
+compete for the server's bandwidth. With the sizes in `docker-compose.yml` a check uses about 115 MB (about 5.5 GB a day at
 every 30 minutes), so use 60 or more on a capped connection. The container also keeps every result in its volume
 (`/data/history.csv`).
 

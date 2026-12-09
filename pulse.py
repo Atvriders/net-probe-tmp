@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Scheduled outside-in speed + ping check.
 
-Targets come only from environment variables (repository secrets, or a Docker reporter's .env). Nothing that
-identifies the target is printed or saved: the result row holds numbers, the Cloudflare data-center code, the
-runner's cloud region and the reporter's name.
+Targets come only from environment variables (repository secrets, or a Docker reporter's docker-compose.yml).
+Nothing that identifies the target is printed or saved: the result row holds numbers, the Cloudflare data-center
+code, the runner's cloud region and the reporter's name.
 """
 import csv, datetime as dt, http.client, io, json, os, platform, random, socket, ssl, time, urllib.parse, urllib.request
 

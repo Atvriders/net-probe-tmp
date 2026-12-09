@@ -118,7 +118,7 @@ def media_token():
         if e.code in (401, 403):            # wrong user or password: retrying every check could lock the account
             jf_refused = True
             log("the media server refused JF_USER / JF_PASSWORD (HTTP %d). Its download test is off until this container "
-                "restarts: fix .env, then docker compose up -d" % e.code)
+                "restarts: fix them in docker-compose.yml, then docker compose up -d" % e.code)
         else:
             log("media server sign-in failed (HTTP %d): its download test is skipped this time" % e.code)
         return ""
@@ -263,7 +263,7 @@ def main():
     if bad:
         for b in bad:
             log("setting problem: " + b)
-        log("fix .env, then: docker compose up -d")
+        log("fix the settings in docker-compose.yml, then: docker compose up -d")
         time.sleep(600)                    # keep a restart loop from flooding the log
         sys.exit(2)
     DATA.mkdir(parents=True, exist_ok=True)
