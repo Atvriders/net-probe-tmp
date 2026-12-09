@@ -1,3 +1,4 @@
 time_utc,time_central,runner,region,colo,edge_ms,cf_ping_ms,speed_ping_ms,jf_ping_ms,jf_ping_max_ms,cf_mbps,site_mbps,site_worst_1s_mbps,upload_mbps,retest_mbps,status,notes,jf_mbps,jf_worst_1s_mbps
 2026-12-09T00:04:46Z,2026-12-08 18:04,Linux-X64,westus2,SEA,5,33,98,90,187,1638,388,345,517,,ok,
 2026-12-09T00:27:06Z,2026-12-08 18:27,Linux-X64,eastus,IAD,2,165,76,83,86,2497,418,338,843,393,ISSUE,media server stall: worst second 4; re-test was the media server,182,4
+2026-12-09T00:31:19Z,2026-12-08 18:31,Linux-X64,WestUS3,LAX,9,45,82,88,144,1430,335,272,639,,ok,,367,335
