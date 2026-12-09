@@ -114,7 +114,8 @@ const fD = fmt({ month: "short", day: "numeric" });
 const fHr = fmt({ hour: "numeric" });
 const fH23 = fmt({ hour: "numeric", hourCycle: "h23" });
 const SPEED = [
-  { key: "site", label: "The server", short: "server", color: "var(--s1)" },
+  { key: "jfd", label: "Media server", short: "media", color: "var(--s3)" },
+  { key: "site", label: "Speed-test server", short: "speed", color: "var(--s1)" },
   { key: "cf", label: "Cloudflare (baseline)", short: "Cloudflare", color: "var(--s2)" },
 ];
 const PING = [
@@ -165,7 +166,8 @@ async function load() {
       const o = {}; head.forEach((h, i) => o[h] = r[i] ?? "");
       return { t: new Date(o.time_utc).getTime(), colo: o.colo, edge: num(o.edge_ms), cfp: num(o.cf_ping_ms), sp: num(o.speed_ping_ms),
         jf: num(o.jf_ping_ms), jfMax: num(o.jf_ping_max_ms), cf: num(o.cf_mbps), site: num(o.site_mbps), worst: num(o.site_worst_1s_mbps),
-        up: num(o.upload_mbps), retest: num(o.retest_mbps), status: o.status, notes: o.notes };
+        up: num(o.upload_mbps), retest: num(o.retest_mbps), status: o.status, notes: o.notes,
+        jfd: num(o.jf_mbps), jfWorst: num(o.jf_worst_1s_mbps) };
     }).filter(d => !isNaN(d.t)).sort((a, b) => a.t - b.t);
     loaded = true; render();
   } catch (e) {
@@ -198,7 +200,8 @@ function render() {
   // tiles
   const tiles = document.getElementById("tiles"); tiles.replaceChildren();
   const issues = vis.filter(d => d.status === "ISSUE");
-  const slow = vis.reduce((m, d) => d.site != null && (m == null || d.site < m.site) ? d : m, null);
+  const slow = vis.flatMap(d => [[d.jfd, "media server", d.t], [d.site, "speed-test server", d.t]]).filter(x => x[0] != null)
+    .reduce((m, x) => (m == null || x[0] < m[0]) ? x : m, null);
   const tile = (lab, val, unit, det) => {
     const t = document.createElement("div"); t.className = "card tile";
     const l = document.createElement("div"); l.className = "lab"; l.textContent = lab;
@@ -207,8 +210,9 @@ function render() {
     const d = document.createElement("div"); d.className = "det"; d.textContent = det;
     t.append(l, v, d); tiles.append(t);
   };
-  tile("Download, typical", fmtN(median(vis.map(d => d.site))), "Mbit/s", "Cloudflare baseline " + fmtN(median(vis.map(d => d.cf))));
-  tile("Slowest download", slow ? fmtN(slow.site) : "–", slow ? "Mbit/s" : "", slow ? fDT.format(slow.t) : "no checks in range");
+  tile("Media-server download, typical", fmtN(median(vis.map(d => d.jfd))), "Mbit/s",
+    "speed-test server " + fmtN(median(vis.map(d => d.site))) + " · Cloudflare " + fmtN(median(vis.map(d => d.cf))));
+  tile("Slowest download", slow ? fmtN(slow[0]) : "–", slow ? "Mbit/s" : "", slow ? slow[1] + " · " + fDT.format(slow[2]) : "no checks in range");
   tile("Media-server ping, typical", fmtN(median(vis.map(d => d.jf))), "ms", "worst single request " + fmtN(Math.max(...vis.map(d => d.jfMax ?? 0), 0) || null) + " ms");
   tile("Checks that caught a problem", String(issues.length), "of " + vis.length, issues.length ? "latest " + fDT.format(issues[issues.length - 1].t) : "none in this range");
   // legends + charts
@@ -329,9 +333,9 @@ function chart(host, vis, series, x0, x1, unit) {
 function table(vis) {
   const tb = document.getElementById("tbl"); tb.replaceChildren();
   // most important first, so a phone sees time, status and speed without scrolling the table sideways
-  const cols = [["Time (Central)", d => fDT.format(d.t), "l"], ["Status", null, "l"], ["Download", d => fmtN(d.site)],
-    ["Cloudflare", d => fmtN(d.cf)], ["Media ping", d => fmtN(d.jf) + " ms"], ["Speed-test ping", d => fmtN(d.sp) + " ms"],
-    ["Upload", d => fmtN(d.up)], ["DC", d => d.colo || "?"]];
+  const cols = [["Time (Central)", d => fDT.format(d.t), "l"], ["Status", null, "l"], ["Media download", d => fmtN(d.jfd)],
+    ["Speed-test download", d => fmtN(d.site)], ["Cloudflare", d => fmtN(d.cf)], ["Media ping", d => fmtN(d.jf) + " ms"],
+    ["Speed-test ping", d => fmtN(d.sp) + " ms"], ["Upload", d => fmtN(d.up)], ["DC", d => d.colo || "?"]];
   const hr = document.createElement("tr");
   for (const [h, , a] of cols) { const th = document.createElement("th"); th.textContent = h; if (a) th.className = "l"; hr.append(th); }
   const thead = document.createElement("thead"); thead.append(hr); tb.append(thead);

@@ -10,11 +10,14 @@ import csv, datetime as dt, http.client, io, json, os, random, socket, ssl, time
 SPEED = os.environ["SPEED_BASE"].rstrip("/")   # speed-test server (served through the tunnel)
 SITE = os.environ["SITE_BASE"].rstrip("/")     # media server (served through the tunnel)
 MASK = os.environ.get("MASK_DOMAIN", "")
+JF_TOKEN = os.environ.get("JF_TOKEN", "")      # token of a locked-down account (no libraries) for the media server's own bandwidth test
 CF = "https://speed.cloudflare.com"            # Cloudflare's own server: the "is the runner itself fine?" baseline
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0"
+JF_AUTH = 'MediaBrowser Client="site-pulse", Device="GitHub runner", DeviceId="site-pulse-monitor", Version="1.0", Token="%s"' % JF_TOKEN
 CTX = ssl.create_default_context()
 COLS = ["time_utc", "time_central", "runner", "region", "colo", "edge_ms", "cf_ping_ms", "speed_ping_ms", "jf_ping_ms",
-        "jf_ping_max_ms", "cf_mbps", "site_mbps", "site_worst_1s_mbps", "upload_mbps", "retest_mbps", "status", "notes"]
+        "jf_ping_max_ms", "cf_mbps", "site_mbps", "site_worst_1s_mbps", "upload_mbps", "retest_mbps", "status", "notes",
+        "jf_mbps", "jf_worst_1s_mbps"]       # newer columns go at the end so older rows stay aligned
 
 
 def log(*a):
@@ -88,7 +91,7 @@ def http_ping(base, method, path, n=10):
     return sorted(out)
 
 
-def download(base, path, secs, cap, one_request=False):
+def download(base, path, secs, cap, one_request=False, headers=None):
     """ONE connection, like a browser tab or video player. Returns (Mbit/s, per-second Mbit/s list)."""
     c = conn(base)
     buf = memoryview(bytearray(1 << 20))
@@ -99,7 +102,7 @@ def download(base, path, secs, cap, one_request=False):
     try:
         while not done:
             p = path if one_request else "%s%sn=%d" % (path, "&" if "?" in path else "?", random.getrandbits(30))
-            c.request("GET", p, headers={"User-Agent": UA})
+            c.request("GET", p, headers=dict({"User-Agent": UA}, **(headers or {})))
             r = c.getresponse()
             if r.status not in (200, 206):
                 raise RuntimeError("HTTP %d" % r.status)
@@ -188,30 +191,42 @@ if v:
 log("== speed (Mbit/s, one connection)")
 v = step("Cloudflare's own server, 50 MB", "cf_down", lambda: download(CF, "/__down?bytes=50000000", 15, 50e6, one_request=True), site=False)
 row["cf_mbps"] = v[0] if v else ""
+def steady_min(per):
+    steady = per[1:] or per             # skip the first second (connection ramp-up)
+    return min(steady) if steady else ""
+
+
 v = step("speed-test server, 10 s download", "site_down", lambda: download(SPEED, "/downloading", 10, 400e6))
 if v:
-    row["site_mbps"] = v[0]
-    steady = v[1][1:] or v[1]           # skip the first second (connection ramp-up)
-    row["site_worst_1s_mbps"] = min(steady) if steady else ""
+    row["site_mbps"], row["site_worst_1s_mbps"] = v[0], steady_min(v[1])
+JF_TEST = ("/Playback/BitrateTest?size=25000000", {"Authorization": JF_AUTH})   # the media server's own bandwidth test
+if JF_TOKEN:
+    v = step("media server, 10 s download", "jf_down", lambda: download(SITE, JF_TEST[0], 10, 400e6, headers=JF_TEST[1]))
+    if v:
+        row["jf_mbps"], row["jf_worst_1s_mbps"] = v[0], steady_min(v[1])
 v = step("speed-test server, 25 MB upload", "site_up", lambda: upload(SPEED, "/upload", 25000000))
 row["upload_mbps"] = v if v is not None else ""
 
-issues = []
+issues, retest = [], None
 cf = row["cf_mbps"] if row["cf_mbps"] != "" else None
-site = row["site_mbps"] if row["site_mbps"] != "" else None
-if site is not None and cf is not None and site < 150 and cf >= 2 * site:
-    issues.append("slow download %s (Cloudflare %s)" % (site, cf))
-if row["site_worst_1s_mbps"] != "" and row["site_worst_1s_mbps"] < 20 and (cf or 0) >= 100:
-    issues.append("stall: worst second %s" % row["site_worst_1s_mbps"])
+for key, worst, label, target in (("jf_mbps", "jf_worst_1s_mbps", "media server", (SITE,) + JF_TEST),
+                                  ("site_mbps", "site_worst_1s_mbps", "speed-test server", (SPEED, "/downloading", None))):
+    got = row[key] if row[key] != "" else None
+    if got is not None and cf is not None and got < 150 and cf >= 2 * got:
+        issues.append("%s slow download %s (Cloudflare %s)" % (label, got, cf)); retest = retest or (label, target)
+    if row[worst] != "" and row[worst] < 20 and (cf or 0) >= 100:
+        issues.append("%s stall: worst second %s" % (label, row[worst])); retest = retest or (label, target)
 for key, label in (("speed_ping_ms", "speed-server ping"), ("jf_ping_ms", "media-server ping")):
     if row[key] != "" and row[key] > 300:
         issues.append("%s %s ms" % (label, row[key]))
 issues += failed
 if issues:
-    log("== possible issue, re-testing in 15 s: " + "; ".join(issues))
+    label, (base, path, hdr) = retest or ("speed-test server", (SPEED, "/downloading", None))
+    log("== possible issue, re-testing the %s in 15 s: %s" % (label, "; ".join(issues)))
     time.sleep(15)
-    v = step("speed-test server, re-test 8 s", "retest", lambda: download(SPEED, "/downloading", 8, 300e6))
+    v = step("%s, re-test 8 s" % label, "retest", lambda: download(base, path, 8, 300e6, headers=hdr))
     row["retest_mbps"] = v[0] if v else ""
+    issues.append("re-test was the %s" % label)
     row["status"] = "ISSUE"
 elif cf is not None and cf < 100:
     row["status"] = "runner-slow"      # the runner's own network was poor: not the site's fault
