@@ -18,3 +18,4 @@ time_utc,time_central,runner,region,colo,edge_ms,cf_ping_ms,speed_ping_ms,jf_pin
 2026-12-09T11:09:00Z,2026-12-09 05:09,Linux-X64,eastus2,IAD,6,50,69,68,90,2366,586,533,837,,ok,,618,583,cloud
 2026-12-09T11:58:39Z,2026-12-09 05:58,Linux-X64,eastus2,IAD,8,36,73,68,131,1540,609,630,838,,ok,,642,619,cloud
 2026-12-09T12:48:45Z,2026-12-09 06:48,Linux-X64,WestUS3,LAX,9,34,75,78,152,2077,542,443,665,,ok,,652,642,cloud
+2026-12-09T13:38:49Z,2026-12-09 07:38,Linux-X64,eastus2,IAD,10,42,77,67,74,878,566,498,599,,ok,,406,157,cloud
